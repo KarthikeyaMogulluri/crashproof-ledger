@@ -110,6 +110,7 @@ def connect(cfg: Config) -> duckdb.DuckDBPyConnection:
     con.execute(f"SET threads={int(cfg.threads)}")
     con.execute(f"SET temp_directory='{tmp.as_posix()}'")
     con.execute("SET TimeZone='UTC'")
+    con.execute("SET enable_progress_bar=false")
     _crash(cfg, "before_schema", -1)
     # all tables appear together or not at all, so a kill here never leaves half a schema
     con.execute("BEGIN")
@@ -220,12 +221,21 @@ SETTLE = f"CAST(make_timestamp((event_ms + {IST_MS}) * 1000) AS DATE)"
 
 def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
     t0 = time.time()
+    steps: dict[str, float] = {}
+    last = [time.perf_counter()]
+
+    def mark(name: str) -> None:
+        now = time.perf_counter()
+        steps[name] = round(now - last[0], 3)
+        last[0] = now
+
     size = path.stat().st_size
     digest = sha256_of(path)
     if path.name.endswith(".parquet"):
         _stage_parquet(con, path)
     else:
         _stage_ndjson(con, path)
+    mark("hash_and_stage")
     _crash(cfg, "after_stage", index)
 
     lines = con.execute("SELECT count(*) FROM stg").fetchone()[0]
@@ -239,6 +249,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         con.execute(f"INSERT INTO quarantine SELECT {file_id}, line_no, reason, raw FROM stg_bad")
         bad = con.execute("SELECT count(*) FROM stg_bad").fetchone()[0]
 
+        mark("quarantine")
         # 2. within this file: keep one row per event_id; the rest are repeats or clashes
         con.execute(f"""CREATE OR REPLACE TEMP TABLE ranked AS
             SELECT line_no, {ROW},
@@ -249,6 +260,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE batch_extra AS
             SELECT line_no, {ROW}, struct_pack({PAYLOAD}) = win AS same FROM ranked WHERE rn > 1""")
 
+        mark("dedupe_in_file")
         # 3. against everything already known
         con.execute(f"""CREATE OR REPLACE TEMP TABLE looked AS
             SELECT a.line_no, a.event_id, a.txn_id, a.kind, a.merchant_id, a.amount_paise, a.event_ms,
@@ -269,6 +281,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE fresh AS
             SELECT {ROW}, {SETTLE} AS settle_date FROM looked WHERE NOT known""")
 
+        mark("lookup_known")
         # 4. new payments; a transaction id may belong to only one payment
         con.execute(f"""CREATE OR REPLACE TEMP TABLE pay AS
             SELECT f.*, row_number() OVER (PARTITION BY f.txn_id ORDER BY f.event_id) AS rn,
@@ -279,6 +292,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         con.execute(f"""CREATE OR REPLACE TEMP TABLE new_pay AS
             SELECT {ROW}, settle_date FROM pay WHERE rn = 1 AND NOT taken""")
         con.execute(f"INSERT INTO events SELECT {ROW}, settle_date, {file_id} FROM new_pay")
+        mark("payments")
         _crash(cfg, "in_txn_after_events", index)
 
         # 5. refunds: the new ones, plus waiting ones whose payment has just arrived
@@ -323,6 +337,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         con.execute("""DELETE FROM pending_refunds
             WHERE event_id IN (SELECT event_id FROM ref_s WHERE was_pending AND has_parent)""")
 
+        mark("refunds")
         # 6. settlement totals move by exactly what this file added
         con.execute("""INSERT INTO settlement
             SELECT settle_date, merchant_id,
@@ -337,6 +352,7 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
                 refunds_count = refunds_count + excluded.refunds_count,
                 refunds_paise = refunds_paise + excluded.refunds_paise""")
 
+        mark("settlement")
         # 7. every line of the file must be accounted for, or nothing is saved
         n_pay, rej_pay = con.execute(
             "SELECT count(*) FILTER (rn = 1 AND NOT taken), count(*) FILTER (rn > 1 OR taken) FROM pay").fetchone()
@@ -354,12 +370,14 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         stat = {"file": path.name, "lines": lines, "bad": bad, "duplicates": dups, "conflicts": clashes,
                 "payments": n_pay, "refunds": r_new_ok + r_res_ok, "pending": r_new_pend,
                 "rejected": rej_pay + r_new_rej + r_res_rej, "resolved": r_res_ok + r_res_rej}
+        mark("accounting")
         _crash(cfg, "in_txn_before_commit", index)
         stat["seconds"] = round(time.time() - t0, 3)
         con.execute("INSERT INTO files VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     [file_id, path.name, digest, size, lines, bad, dups, clashes, stat["payments"],
                      stat["refunds"], stat["pending"], stat["rejected"], stat["resolved"], stat["seconds"]])
         con.execute("COMMIT")
+        mark("commit")
     except BaseException:
         try:
             con.execute("ROLLBACK")
@@ -367,6 +385,9 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
             pass
         raise
     _crash(cfg, "after_commit", index)
+    stat["steps"] = steps
+    if os.environ.get("LEDGER_PROFILE"):
+        print(f"  {path.name} " + " ".join(f"{k}={v}" for k, v in steps.items()), flush=True)
     return stat
 
 

@@ -1,0 +1,54 @@
+{
+  "runs": [
+    {
+      "events": 1000000,
+      "files": 3,
+      "lines": 1512709,
+      "landing_mb": 37.7,
+      "ledger_mb": 18.8,
+      "generate_s": 22.1,
+      "ingest_s": 12.0,
+      "lines_per_s": 126502,
+      "peak_rss_mb": 654,
+      "memory_limit": "1GB",
+      "threads": 4,
+      "verify_and_reconcile_s": 1.3,
+      "checks_failed": 0,
+      "bank_rows_compared": 7773,
+      "bank_rows_different": 0,
+      "net_paise_equal": true,
+      "net_paise": 2200600902844,
+      "slowest_file_s": 5.093,
+      "first_file_s": 1.351,
+      "last_file_s": 5.093
+    },
+    {
+      "events": 10000000,
+      "files": 21,
+      "lines": 10613583,
+      "landing_mb": 258.0,
+      "ledger_mb": 206.0,
+      "generate_s": 175.9,
+      "ingest_s": 84.6,
+      "lines_per_s": 125486,
+      "peak_rss_mb": 1055,
+      "memory_limit": "1GB",
+      "threads": 4,
+      "verify_and_reconcile_s": 5.6,
+      "checks_failed": 0,
+      "bank_rows_compared": 55070,
+      "bank_rows_different": 0,
+      "net_paise_equal": true,
+      "net_paise": 21992233019194,
+      "slowest_file_s": 4.883,
+      "first_file_s": 1.151,
+      "last_file_s": 4.04
+    }
+  ],
+  "machine": {
+    "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+    "logical_cores": 12,
+    "ram_gb": 7.7,
+    "os": "Windows-11-10.0.26300-SP0"
+  }
+}

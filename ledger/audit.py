@@ -18,9 +18,15 @@ SETTLE_COLS = "settle_date, merchant_id, payments_count, payments_paise, refunds
 TABLES = {"files", "events", "pending_refunds", "rejected_events", "quarantine", "conflicts", "settlement"}
 
 
-def _open(db: Path) -> duckdb.DuckDBPyConnection:
+def _open(db: Path, memory_limit: str = "1GB") -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(db), read_only=True)
     con.execute("SET TimeZone='UTC'")
+    con.execute("SET enable_progress_bar=false")
+    # the checks scan the whole ledger; cap memory and spill to disk instead of swapping
+    tmp = db.parent / "audit_tmp"
+    tmp.mkdir(exist_ok=True)
+    con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute(f"SET temp_directory='{tmp.as_posix()}'")
     return con
 
 
