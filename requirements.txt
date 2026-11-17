@@ -1,0 +1,6 @@
+duckdb==2.0.0
+numpy==2.5.5
+pyarrow==26.0.1
+psutil
+pytest
+hypothesis

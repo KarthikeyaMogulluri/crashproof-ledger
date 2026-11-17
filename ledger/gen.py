@@ -30,7 +30,7 @@ REASON_OF_BAD = {
     m.BAD_KIND: "bad_kind",
     m.BAD_MERCHANT: "bad_merchant",
     m.BAD_TIME: "bad_time",
-    m.BAD_NO_ID: "missing_event_id",
+    m.BAD_NO_ID: "bad_event_id",
 }
 
 CORRUPT_LINES = [
@@ -87,17 +87,23 @@ def _select_sql(version: int, fmt: str) -> str:
         "CASE WHEN bad=1 THEN to_json(-amount) WHEN bad=2 THEN NULL "
         "WHEN bad=6 THEN to_json(amount + 0.5) ELSE to_json(amount) END"
     )
-    amount_dbl = (
-        "CASE WHEN bad=1 THEN -amount::DOUBLE WHEN bad=2 THEN NULL "
-        "WHEN bad=6 THEN amount + 0.5 ELSE amount::DOUBLE END"
-    )
-    amount = amount_json if fmt == "ndjson" else amount_dbl
+    # Parquet carries money as a 64-bit integer column; a fraction cannot be written there,
+    # so the "fraction" defect becomes a missing amount (still quarantined as bad_amount)
+    amount_int = "CASE WHEN bad=1 THEN -amount WHEN bad IN (2, 6) THEN NULL ELSE amount END"
+    amount = amount_json if fmt == "ndjson" else amount_int
     common = f"""
         CASE WHEN bad=7 THEN NULL ELSE event_id END AS event_id,
         txn_id,
         CASE WHEN bad=3 THEN 'CHARGEBACK?' WHEN kind=0 THEN 'PAYMENT' ELSE 'REFUND' END AS kind,
         CASE WHEN bad=4 THEN '' ELSE format('M{{:06d}}', merchant) END AS merchant_id,
     """
+    if fmt == "ndjson":
+        time_v2 = ("CASE WHEN bad=5 THEN '2026-13-45T99:00:00+05:30' "
+                   "ELSE strftime(make_timestamp(ts_ms*1000) + INTERVAL '5 hours 30 minutes', "
+                   "'%Y-%m-%dT%H:%M:%S.%g+05:30') END")
+    else:  # a native, zone-aware Parquet timestamp; the defect is a time before 2020
+        time_v2 = ("CASE WHEN bad=5 THEN TIMESTAMPTZ '2001-01-01 00:00:00+00' "
+                   "ELSE CAST(make_timestamp(ts_ms*1000) AS TIMESTAMPTZ) END")
     if version == 1:
         return f"""SELECT {common}
             {amount} AS amt,
@@ -105,9 +111,7 @@ def _select_sql(version: int, fmt: str) -> str:
         FROM t"""
     return f"""SELECT {common}
         {amount} AS amount_paise,
-        CASE WHEN bad=5 THEN '2026-13-45T99:00:00+05:30'
-             ELSE strftime(make_timestamp(ts_ms*1000) + INTERVAL '5 hours 30 minutes',
-                           '%Y-%m-%dT%H:%M:%S.%g+05:30') END AS event_time,
+        {time_v2} AS event_time,
         (5000 + merchant % 1000)::INTEGER AS mcc,
         2 AS schema_version
     FROM t"""
@@ -150,7 +154,7 @@ class Truth:
         self.ref_amt = np.zeros(shape, dtype=np.int64)
         self.counts: dict[str, int] = {
             "lines": 0, "bad_json": 0, "bad_amount": 0, "bad_kind": 0, "bad_merchant": 0,
-            "bad_time": 0, "missing_event_id": 0, "duplicates": 0, "conflicts": 0,
+            "bad_time": 0, "bad_event_id": 0, "duplicates": 0, "conflicts": 0,
             "payments_accepted": 0, "refunds_accepted": 0, "refunds_pending": 0,
             "refund_merchant_mismatch": 0, "refund_exceeds_payment": 0,
         }
@@ -185,9 +189,9 @@ class Truth:
 
         g_r = ids[ref][cand]
         par = parent[cand]
-        # the batch a refund is decided in: its own file, or the payment's file if that comes later
-        batch = np.maximum(w.file_of(g_r), w.file_of(par)).astype(np.int32)
-        self._ref_parts.append((par, batch, ev["ts_ms"][ref][cand], g_r, ev["amount"][ref][cand],
+        # arrival order: the file a refund first came in, then its time, then its id
+        arrival = w.file_of(g_r).astype(np.int32)
+        self._ref_parts.append((par, arrival, ev["ts_ms"][ref][cand], g_r, ev["amount"][ref][cand],
                                 key[ref][cand].astype(np.int64)))
 
     def add_delivery(self, name: str, ids: np.ndarray, conflict: np.ndarray,
@@ -208,9 +212,9 @@ class Truth:
         w = self.w
         if not self._ref_parts:
             return
-        par, batch, ts, g, amt, key = (np.concatenate(x) for x in zip(*self._ref_parts))
+        par, arrival, ts, g, amt, key = (np.concatenate(x) for x in zip(*self._ref_parts))
         self._ref_parts = []
-        order = np.lexsort((g, ts, batch, par))
+        order = np.lexsort((g, ts, arrival, par))
         par, amt, key = par[order], amt[order], key[order]
         cap = w.pay_amount(par)
         booked = np.zeros(len(par), dtype=bool)
@@ -279,9 +283,11 @@ def generate(out: Path, rows: int, files: int, days: int, merchants: int, seed: 
         truth.add_unique(file_ids(w, i))
         truth.add_delivery(name, ids, conflict, corrupt, lines)
         if redeliver is not None and i == redeliver:
-            # the same content arrives again under a new name
+            # the same events arrive again under a new name, re-exported in another order
+            # (so the bytes differ and the pipeline has to dedupe it line by line)
             name2 = f"events_{i:05d}_redelivery.{ext}"
-            lines = write_file(con, w, i, landing / name2, fmt, version, ids, conflict, corrupt)
+            shuffle = np.random.default_rng([w.seed, i, 7]).permutation(len(ids))
+            lines = write_file(con, w, i, landing / name2, fmt, version, ids[shuffle], conflict[shuffle], corrupt)
             truth.add_delivery(name2, ids, conflict, corrupt, lines)
         if not quiet:
             print(f"  wrote {name} ({lines:,} lines) {time.time() - t0:.1f}s", flush=True)

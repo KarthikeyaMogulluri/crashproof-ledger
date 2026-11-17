@@ -15,7 +15,7 @@ ROW = "event_id, txn_id, kind, merchant_id, amount_paise, event_ms, settle_date,
 SETTLE_COLS = "settle_date, merchant_id, payments_count, payments_paise, refunds_count, refunds_paise"
 
 
-TABLES = {"files", "events", "pending_refunds", "rejected_events", "quarantine", "conflicts", "settlement"}
+TABLES = {"files", "rejected_files", "events", "pending_refunds", "rejected_events", "quarantine", "conflicts", "settlement"}
 
 
 def _open(db: Path, memory_limit: str = "1GB") -> duckdb.DuckDBPyConnection:
@@ -48,9 +48,9 @@ def verify(db: Path) -> dict[str, int]:
             return out
         rebuilt = f"""SELECT settle_date, merchant_id,
                 count(*) FILTER (kind = 0) AS payments_count,
-                coalesce(sum(amount_paise) FILTER (kind = 0), 0)::BIGINT AS payments_paise,
+                coalesce(sum(amount_paise) FILTER (kind = 0), 0)::HUGEINT AS payments_paise,
                 count(*) FILTER (kind = 1) AS refunds_count,
-                coalesce(sum(amount_paise) FILTER (kind = 1), 0)::BIGINT AS refunds_paise
+                coalesce(sum(amount_paise) FILTER (kind = 1), 0)::HUGEINT AS refunds_paise
             FROM events GROUP BY ALL"""
         out["settlement_rows_not_rebuildable"] = q(
             f"SELECT count(*) FROM (SELECT {SETTLE_COLS} FROM settlement EXCEPT ALL ({rebuilt}))")
@@ -94,8 +94,8 @@ def reconcile(db: Path, truth_csv: Path) -> dict[str, int]:
     try:
         con.execute(f"""CREATE TEMP TABLE bank AS SELECT * FROM read_csv('{truth_csv.as_posix()}',
             columns={{'settle_date':'DATE','merchant_id':'INTEGER','payments_count':'BIGINT',
-                      'payments_paise':'BIGINT','refunds_count':'BIGINT','refunds_paise':'BIGINT',
-                      'net_paise':'BIGINT'}}, header=true)""")
+                      'payments_paise':'HUGEINT','refunds_count':'BIGINT','refunds_paise':'HUGEINT',
+                      'net_paise':'HUGEINT'}}, header=true)""")
         row = con.execute(f"""
             SELECT count(*) FILTER (b.merchant_id IS NULL),
                    count(*) FILTER (l.merchant_id IS NULL),
@@ -128,6 +128,7 @@ def digest(db: Path) -> dict[str, tuple[int, int]]:
             "quarantine": "file_id, line_no, reason, raw",
             "conflicts": "file_id, line_no, event_id, txn_id, kind, merchant_id, amount_paise, event_ms",
             "settlement": SETTLE_COLS,
+            "rejected_files": "name, sha256, bytes, reason, detail",
         }
         out = {}
         for table, cols in parts.items():
@@ -145,7 +146,8 @@ def report(db: Path) -> dict:
         q = lambda sql: con.execute(sql).fetchone()  # noqa: E731
         if _schema(con) != "ok":
             return {"files": 0, "lines": 0, "ingest_seconds": 0.0, "payments": 0, "refunds": 0,
-                    "pending_refunds": 0, "rejected": {}, "quarantined": {}, "duplicates": 0, "conflicts": 0}
+                    "pending_refunds": 0, "rejected": {}, "quarantined": {}, "duplicates": 0, "conflicts": 0,
+                    "rejected_files": {}}
         files, lines, secs = q("SELECT count(*), coalesce(sum(lines), 0), coalesce(sum(seconds), 0) FROM files")
         pay, ref = q("SELECT count(*) FILTER (kind = 0), count(*) FILTER (kind = 1) FROM events")
         return {
@@ -156,6 +158,8 @@ def report(db: Path) -> dict:
             "quarantined": dict(con.execute("SELECT reason, count(*) FROM quarantine GROUP BY 1 ORDER BY 1").fetchall()),
             "duplicates": int(q("SELECT coalesce(sum(duplicates), 0) FROM files")[0]),
             "conflicts": q("SELECT count(*) FROM conflicts")[0],
+            "rejected_files": dict(con.execute(
+                "SELECT reason, count(*) FROM rejected_files GROUP BY 1 ORDER BY 1").fetchall()),
         }
     finally:
         con.close()

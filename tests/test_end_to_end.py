@@ -7,7 +7,6 @@ import pytest
 
 from conftest import build, cli_run, counts_from_ledger, ingest, truth
 from ledger import audit
-from ledger.pipeline import FileChanged
 
 
 def test_every_counter_matches_the_independent_truth(clean_world):
@@ -53,14 +52,19 @@ def test_whole_file_redelivered_under_new_name_adds_no_money(clean_world):
     assert files == 7  # 6 files + 1 redelivery
 
 
-def test_a_changed_file_with_an_old_name_is_refused(tmp_path, clean_world):
+def test_a_changed_file_with_an_old_name_is_recorded_not_booked_and_does_not_stop_the_run(tmp_path, clean_world):
     shutil.copytree(clean_world, tmp_path / "w")
     w = tmp_path / "w"
+    before = audit.digest(w / "ledger.duckdb")
     victim = sorted((w / "landing").iterdir())[0]
     with open(victim, "ab") as f:
         f.write(b"\x00extra")
-    with pytest.raises(FileChanged):
-        ingest(w)
+    assert ingest(w) == []
+    after = audit.digest(w / "ledger.duckdb")
+    assert {k: v for k, v in after.items() if k != "rejected_files"} ==            {k: v for k, v in before.items() if k != "rejected_files"}
+    assert audit.report(w / "ledger.duckdb")["rejected_files"] == {"changed_after_ingest": 1}
+    ingest(w)  # recorded once, not on every run
+    assert audit.report(w / "ledger.duckdb")["rejected_files"] == {"changed_after_ingest": 1}
 
 
 def test_half_written_tmp_files_are_ignored(tmp_path, clean_world):
