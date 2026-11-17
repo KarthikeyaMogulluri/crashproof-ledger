@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS settlement(
 
 JSON_SHAPE = ('{"event_id":"VARCHAR","txn_id":"VARCHAR","kind":"VARCHAR","merchant_id":"VARCHAR",'
               '"amt":"VARCHAR","amount_paise":"VARCHAR","ts":"VARCHAR","event_time":"VARCHAR"}')
+# Casts after a pattern check are still TRY_CAST: DuckDB may evaluate a CASE branch for
+# rows the WHEN rejected, and a plain cast of 'true' would then abort the whole file.
 INT_RE = "'[0-9]{1,15}'"
 ISO_RE = "'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})'"
 
@@ -129,18 +131,18 @@ def _stage_ndjson(con, path: Path) -> None:
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE stg AS
         SELECT line_no, raw, j IS NULL AS bad_json,
-            CASE WHEN regexp_full_match(j.event_id, {INT_RE}) THEN j.event_id::BIGINT END AS event_id,
-            CASE WHEN regexp_full_match(j.txn_id, {INT_RE}) THEN j.txn_id::BIGINT END AS txn_id,
+            CASE WHEN regexp_full_match(j.event_id, {INT_RE}) THEN TRY_CAST(j.event_id AS BIGINT) END AS event_id,
+            CASE WHEN regexp_full_match(j.txn_id, {INT_RE}) THEN TRY_CAST(j.txn_id AS BIGINT) END AS txn_id,
             CASE upper(j.kind) WHEN 'PAYMENT' THEN 0 WHEN 'REFUND' THEN 1 END::UTINYINT AS kind,
             CASE WHEN regexp_full_match(j.merchant_id, 'M[0-9]{{6}}')
-                 THEN substr(j.merchant_id, 2)::INTEGER END AS merchant_id,
+                 THEN TRY_CAST(substr(j.merchant_id, 2) AS INTEGER) END AS merchant_id,
             CASE WHEN j.amt IS NOT NULL AND j.amount_paise IS NOT NULL AND j.amt <> j.amount_paise THEN NULL
                  WHEN regexp_full_match(coalesce(j.amount_paise, j.amt), {INT_RE})
-                 THEN coalesce(j.amount_paise, j.amt)::BIGINT END AS amount_paise,
+                 THEN TRY_CAST(coalesce(j.amount_paise, j.amt) AS BIGINT) END AS amount_paise,
             CASE WHEN j.event_time IS NOT NULL THEN
                       CASE WHEN regexp_full_match(j.event_time, {ISO_RE})
                            THEN epoch_ms(TRY_CAST(j.event_time AS TIMESTAMPTZ)) END
-                 WHEN regexp_full_match(j.ts, {INT_RE}) THEN j.ts::BIGINT END AS event_ms
+                 WHEN regexp_full_match(j.ts, {INT_RE}) THEN TRY_CAST(j.ts AS BIGINT) END AS event_ms
         FROM stg_raw""")
     con.execute("DROP TABLE stg_raw")
 
@@ -162,10 +164,10 @@ def _stage_parquet(con, path: Path) -> None:
             {col('txn_id', 'BIGINT')} AS txn_id,
             CASE upper({col('kind', 'VARCHAR')}) WHEN 'PAYMENT' THEN 0 WHEN 'REFUND' THEN 1 END::UTINYINT AS kind,
             CASE WHEN regexp_full_match({col('merchant_id', 'VARCHAR')}, 'M[0-9]{{6}}')
-                 THEN substr({col('merchant_id', 'VARCHAR')}, 2)::INTEGER END AS merchant_id,
+                 THEN TRY_CAST(substr({col('merchant_id', 'VARCHAR')}, 2) AS INTEGER) END AS merchant_id,
             CASE WHEN {a1} IS NOT NULL AND {a2} IS NOT NULL AND {a1} <> {a2} THEN NULL
                  WHEN {amount} = floor({amount}) AND {amount} < 1e15 AND {amount} > -1e15
-                 THEN {amount}::BIGINT END AS amount_paise,
+                 THEN TRY_CAST({amount} AS BIGINT) END AS amount_paise,
             CASE WHEN {et} IS NOT NULL THEN
                       CASE WHEN regexp_full_match({et}, {ISO_RE})
                            THEN epoch_ms(TRY_CAST({et} AS TIMESTAMPTZ)) END
