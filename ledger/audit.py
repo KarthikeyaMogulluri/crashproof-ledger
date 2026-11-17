@@ -15,10 +15,19 @@ ROW = "event_id, txn_id, kind, merchant_id, amount_paise, event_ms, settle_date,
 SETTLE_COLS = "settle_date, merchant_id, payments_count, payments_paise, refunds_count, refunds_paise"
 
 
+TABLES = {"files", "events", "pending_refunds", "rejected_events", "quarantine", "conflicts", "settlement"}
+
+
 def _open(db: Path) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(db), read_only=True)
     con.execute("SET TimeZone='UTC'")
     return con
+
+
+def _schema(con) -> str:
+    """'empty' (a killed first run left only the file), 'partial' (must never happen) or 'ok'."""
+    have = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()} & TABLES
+    return "empty" if not have else ("ok" if have == TABLES else "partial")
 
 
 def verify(db: Path) -> dict[str, int]:
@@ -26,7 +35,11 @@ def verify(db: Path) -> dict[str, int]:
     con = _open(db)
     try:
         q = lambda sql: con.execute(sql).fetchone()[0]  # noqa: E731
-        out: dict[str, int] = {}
+        out: dict[str, int] = {"schema_incomplete": 0}
+        state = _schema(con)
+        if state != "ok":  # an empty ledger is consistent; a partial schema is not
+            out["schema_incomplete"] = int(state == "partial")
+            return out
         rebuilt = f"""SELECT settle_date, merchant_id,
                 count(*) FILTER (kind = 0) AS payments_count,
                 coalesce(sum(amount_paise) FILTER (kind = 0), 0)::BIGINT AS payments_paise,
@@ -120,6 +133,9 @@ def report(db: Path) -> dict:
     con = _open(db)
     try:
         q = lambda sql: con.execute(sql).fetchone()  # noqa: E731
+        if _schema(con) != "ok":
+            return {"files": 0, "lines": 0, "ingest_seconds": 0.0, "payments": 0, "refunds": 0,
+                    "pending_refunds": 0, "rejected": {}, "quarantined": {}, "duplicates": 0, "conflicts": 0}
         files, lines, secs = q("SELECT count(*), coalesce(sum(lines), 0), coalesce(sum(seconds), 0) FROM files")
         pay, ref = q("SELECT count(*) FILTER (kind = 0), count(*) FILTER (kind = 1) FROM events")
         return {

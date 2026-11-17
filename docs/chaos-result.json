@@ -1,0 +1,32 @@
+{
+  "clean_run_seconds": 1.26,
+  "trials": [
+    {
+      "trial": 0,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 1,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 2,
+      "kills": 1,
+      "identical": true
+    }
+  ],
+  "kills": 7,
+  "intermediate_states_checked": 5,
+  "intermediate_states_inconsistent": 0,
+  "final_states_identical": 3,
+  "files_done_at_kill": [
+    5,
+    9,
+    0,
+    6,
+    9
+  ],
+  "distinct_progress_points_killed_at": 4
+}

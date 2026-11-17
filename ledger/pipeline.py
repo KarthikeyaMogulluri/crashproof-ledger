@@ -87,7 +87,11 @@ def connect(cfg: Config) -> duckdb.DuckDBPyConnection:
     con.execute(f"SET threads={int(cfg.threads)}")
     con.execute(f"SET temp_directory='{tmp.as_posix()}'")
     con.execute("SET TimeZone='UTC'")
+    _crash(cfg, "before_schema", -1)
+    # all tables appear together or not at all, so a kill here never leaves half a schema
+    con.execute("BEGIN")
     con.execute(DDL)
+    con.execute("COMMIT")
     return con
 
 

@@ -24,7 +24,8 @@ def test_settlement_matches_bank_file_to_the_paisa(clean_world):
 
 
 def test_all_consistency_checks_are_zero(clean_world):
-    assert audit.verify(clean_world / "ledger.duckdb") == {k: 0 for k in audit.verify(clean_world / "ledger.duckdb")}
+    problems = audit.verify(clean_world / "ledger.duckdb")
+    assert len(problems) == 11 and not any(problems.values()), problems
 
 
 def test_running_again_changes_nothing(tmp_path, clean_world):
@@ -106,3 +107,14 @@ def test_an_error_inside_the_transaction_leaves_no_trace(tmp_path, clean_world, 
     monkeypatch.setattr(p, "_crash", real)
     ingest(w)
     assert audit.digest(w / "ledger.duckdb") == audit.digest(clean_world / "ledger.duckdb")
+
+
+def test_kill_before_the_tables_exist_leaves_a_readable_empty_ledger(tmp_path, clean_world):
+    w = tmp_path / "w"
+    shutil.copytree(clean_world / "landing", w / "landing")
+    assert cli_run(w, "early.duckdb", {"LEDGER_CRASH_AT": "before_schema"}) == 137
+    assert (w / "early.duckdb").exists()
+    assert not any(audit.verify(w / "early.duckdb").values())
+    assert audit.report(w / "early.duckdb")["files"] == 0
+    assert cli_run(w, "early.duckdb") == 0
+    assert audit.digest(w / "early.duckdb") == audit.digest(clean_world / "ledger.duckdb")
