@@ -26,6 +26,19 @@ from ledger import audit  # noqa: E402
 from ledger.gen import generate  # noqa: E402
 
 
+def after_kill(fn, db: Path, tries: int = 40):
+    """Windows can keep a killed process's file locked for a moment (and virus scanners
+    open new files). Wait for the lock to clear instead of mistaking it for a ledger fault."""
+    import duckdb
+    for i in range(tries):
+        try:
+            return fn(db)
+        except duckdb.IOException:
+            if i == tries - 1:
+                raise
+            time.sleep(0.25)
+
+
 def start(db: Path, landing: Path) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-m", "ledger", "run", "--db", str(db), "--landing",
                              str(landing), "--quiet", "--memory-limit", "512MB", "--threads", "4"],
@@ -71,12 +84,12 @@ def main() -> int:
                 p.wait()
                 kills += 1
                 if db.exists():
-                    problems = audit.verify(db)
+                    problems = after_kill(audit.verify, db)
                     log["intermediate_states_checked"] += 1
                     if any(problems.values()):
                         log["intermediate_states_inconsistent"] += 1
                         print(f"trial {trial}: INCONSISTENT after kill {kills}: {problems}", flush=True)
-                    log["files_done_at_kill"].append(audit.report(db)["files"])
+                    log["files_done_at_kill"].append(after_kill(audit.report, db)["files"])
                 continue
             if code != 0:
                 print(p.stderr.read().decode()[-2000:])
