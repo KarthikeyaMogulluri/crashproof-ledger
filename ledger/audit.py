@@ -60,6 +60,10 @@ def verify(db: Path) -> dict[str, int]:
             SELECT count(*) FROM events r LEFT JOIN events p ON p.kind = 0 AND p.txn_id = r.txn_id
             WHERE r.kind = 1 AND (p.event_id IS NULL OR p.merchant_id <> r.merchant_id
                                   OR r.amount_paise > p.amount_paise)""")
+        out["refunds_exceed_payment_total"] = q("""
+            SELECT count(*) FROM (SELECT txn_id, sum(amount_paise) AS refunded FROM events
+                                  WHERE kind = 1 GROUP BY txn_id) r
+            JOIN events p ON p.kind = 0 AND p.txn_id = r.txn_id WHERE r.refunded > p.amount_paise""")
         out["pending_refund_whose_payment_exists"] = q("""
             SELECT count(*) FROM pending_refunds r
             WHERE EXISTS (SELECT 1 FROM events p WHERE p.kind = 0 AND p.txn_id = r.txn_id)""")

@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
+import numpy as np
+import pyarrow as pa
 
 MIN_MS = 1_577_836_800_000  # 2020-01-01 UTC
 MAX_MS = 2_051_222_400_000  # 2035-01-01 UTC
@@ -54,6 +56,27 @@ JSON_SHAPE = ('{"event_id":"VARCHAR","txn_id":"VARCHAR","kind":"VARCHAR","mercha
 # rows the WHEN rejected, and a plain cast of 'true' would then abort the whole file.
 INT_RE = "'[0-9]{1,15}'"
 ISO_RE = "'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})'"
+
+
+
+def within_payment(txn: np.ndarray, amount: np.ndarray, cap: np.ndarray, booked: np.ndarray) -> np.ndarray:
+    """Rows arrive sorted by (txn, time, id). Accept a refund only if what is already booked
+    on its payment, plus refunds accepted earlier in this batch, plus this one, fits."""
+    n = len(txn)
+    ok = np.zeros(n, dtype=bool)
+    if n == 0:
+        return ok
+    starts = np.flatnonzero(np.r_[True, txn[1:] != txn[:-1]])
+    sizes = np.diff(np.r_[starts, n])
+    single = starts[sizes == 1]
+    ok[single] = booked[single] + amount[single] <= cap[single]
+    for i0, k in zip(starts[sizes > 1].tolist(), sizes[sizes > 1].tolist()):
+        used = int(booked[i0])
+        for j in range(i0, i0 + k):
+            if used + int(amount[j]) <= int(cap[j]):
+                ok[j] = True
+                used += int(amount[j])
+    return ok
 
 
 class FileChanged(RuntimeError):
@@ -269,19 +292,36 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
                   WHERE txn_id IN (SELECT txn_id FROM new_pay)) r
             LEFT JOIN (SELECT event_id, txn_id, merchant_id, amount_paise FROM events WHERE kind = 0) p
               ON p.txn_id = r.txn_id""")
+        # A refund is booked only while all booked refunds on its payment stay within the
+        # payment amount. Order: files in name order; inside one file, by time then id.
+        cand = con.execute("""
+            SELECT r.event_id, r.amount_paise, r.p_amount, coalesce(a.booked, 0) AS booked,
+                   r.txn_id
+            FROM ref r LEFT JOIN (
+                SELECT txn_id, sum(amount_paise) AS booked FROM events
+                WHERE kind = 1 AND txn_id IN (SELECT txn_id FROM ref) GROUP BY txn_id) a USING (txn_id)
+            WHERE r.has_parent AND r.merchant_id = r.p_merchant
+            ORDER BY r.txn_id, r.event_ms, r.event_id""").fetchnumpy()
+        ok = within_payment(cand["txn_id"], cand["amount_paise"], cand["p_amount"], cand["booked"])
+        con.register("ref_ok_arrow", pa.table({"event_id": cand["event_id"], "ok": ok}))
+        con.execute("CREATE OR REPLACE TEMP TABLE ref_ok AS SELECT * FROM ref_ok_arrow")
+        con.unregister("ref_ok_arrow")
+        con.execute("""CREATE OR REPLACE TEMP TABLE ref_s AS
+            SELECT r.*, CASE WHEN NOT r.has_parent THEN 'pending'
+                             WHEN r.merchant_id <> r.p_merchant THEN 'refund_merchant_mismatch'
+                             WHEN o.ok THEN 'accepted'
+                             ELSE 'refund_exceeds_payment' END AS status
+            FROM ref r LEFT JOIN ref_ok o USING (event_id)""")
         con.execute(f"""INSERT INTO pending_refunds
-            SELECT {ROW}, settle_date, {file_id} FROM ref WHERE NOT has_parent AND NOT was_pending""")
+            SELECT {ROW}, settle_date, {file_id} FROM ref_s WHERE status = 'pending' AND NOT was_pending""")
         con.execute(f"""INSERT INTO rejected_events
-            SELECT {ROW}, settle_date, {file_id},
-                   CASE WHEN merchant_id <> p_merchant THEN 'refund_merchant_mismatch'
-                        ELSE 'refund_exceeds_payment' END
-            FROM ref WHERE has_parent AND (merchant_id <> p_merchant OR amount_paise > p_amount)""")
+            SELECT {ROW}, settle_date, {file_id}, status FROM ref_s
+            WHERE status IN ('refund_merchant_mismatch', 'refund_exceeds_payment')""")
         con.execute(f"""CREATE OR REPLACE TEMP TABLE new_ref AS
-            SELECT {ROW}, settle_date FROM ref
-            WHERE has_parent AND merchant_id = p_merchant AND amount_paise <= p_amount""")
+            SELECT {ROW}, settle_date FROM ref_s WHERE status = 'accepted'""")
         con.execute(f"INSERT INTO events SELECT {ROW}, settle_date, {file_id} FROM new_ref")
         con.execute("""DELETE FROM pending_refunds
-            WHERE event_id IN (SELECT event_id FROM ref WHERE was_pending AND has_parent)""")
+            WHERE event_id IN (SELECT event_id FROM ref_s WHERE was_pending AND has_parent)""")
 
         # 6. settlement totals move by exactly what this file added
         con.execute("""INSERT INTO settlement
@@ -301,12 +341,12 @@ def ingest_file(con, cfg: Config, path: Path, index: int) -> dict:
         n_pay, rej_pay = con.execute(
             "SELECT count(*) FILTER (rn = 1 AND NOT taken), count(*) FILTER (rn > 1 OR taken) FROM pay").fetchone()
         r_new_ok, r_new_pend, r_new_rej, r_res_ok, r_res_rej = con.execute("""
-            SELECT count(*) FILTER (NOT was_pending AND has_parent AND merchant_id = p_merchant AND amount_paise <= p_amount),
-                   count(*) FILTER (NOT was_pending AND NOT has_parent),
-                   count(*) FILTER (NOT was_pending AND has_parent AND (merchant_id <> p_merchant OR amount_paise > p_amount)),
-                   count(*) FILTER (was_pending AND has_parent AND merchant_id = p_merchant AND amount_paise <= p_amount),
-                   count(*) FILTER (was_pending AND has_parent AND (merchant_id <> p_merchant OR amount_paise > p_amount))
-            FROM ref""").fetchone()
+            SELECT count(*) FILTER (NOT was_pending AND status = 'accepted'),
+                   count(*) FILTER (NOT was_pending AND status = 'pending'),
+                   count(*) FILTER (NOT was_pending AND status NOT IN ('accepted', 'pending')),
+                   count(*) FILTER (was_pending AND status = 'accepted'),
+                   count(*) FILTER (was_pending AND status NOT IN ('accepted', 'pending'))
+            FROM ref_s""").fetchone()
         accounted = bad + dups + clashes + n_pay + rej_pay + r_new_ok + r_new_pend + r_new_rej
         if accounted != lines:
             raise InvariantBroken(f"{path.name}: {lines} lines but {accounted} accounted for")

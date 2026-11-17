@@ -25,7 +25,7 @@ def test_settlement_matches_bank_file_to_the_paisa(clean_world):
 
 def test_all_consistency_checks_are_zero(clean_world):
     problems = audit.verify(clean_world / "ledger.duckdb")
-    assert len(problems) == 11 and not any(problems.values()), problems
+    assert len(problems) == 12 and not any(problems.values()), problems
 
 
 def test_running_again_changes_nothing(tmp_path, clean_world):

@@ -114,3 +114,32 @@ def test_garbage_lines_are_kept_verbatim(tmp_path):
     con.close()
     assert kept[:4] == junk[:4] and kept[5] == junk[5]
     assert audit.verify(db)["lines_not_accounted_for"] == 0
+
+
+def test_refunds_on_one_payment_can_never_add_up_to_more_than_it(tmp_path):
+    t1, t2, t3 = "2026-01-10T10:00:00+05:30", "2026-01-10T11:00:00+05:30", "2026-01-10T12:00:00+05:30"
+    db = land(tmp_path,
+              [pay(1, amt=1000), ref(10, 1, amt=600, t=t1), ref(11, 1, amt=600, t=t2), ref(12, 1, amt=300, t=t3)],
+              [ref(13, 1, amt=100, t=t1), ref(14, 1, amt=1, t=t1)])
+    con = duckdb.connect(str(db), read_only=True)
+    booked = [r for (r,) in con.execute(
+        "SELECT event_id - 1000000000000 FROM events WHERE kind = 1 ORDER BY event_id").fetchall()]
+    con.close()
+    # 600 fits, the second 600 does not, 300 still fits (900), 100 fits (1000), 1 does not
+    assert booked == [10, 12, 13]
+    assert audit.report(db)["rejected"] == {"refund_exceeds_payment": 2}
+    assert not any(audit.verify(db).values())
+
+
+def test_inside_one_file_refunds_are_taken_in_time_order_not_line_order(tmp_path):
+    early, late = "2026-01-10T09:00:00+05:30", "2026-01-10T18:00:00+05:30"
+    db = land(tmp_path, [pay(1, amt=1000), ref(20, 1, amt=700, t=late), ref(21, 1, amt=700, t=early)])
+    con = duckdb.connect(str(db), read_only=True)
+    assert con.execute("SELECT event_id - 1000000000000 FROM events WHERE kind = 1").fetchall() == [(21,)]
+    con.close()
+
+
+def test_refund_waiting_for_its_payment_still_counts_toward_the_limit(tmp_path):
+    db = land(tmp_path, [ref(30, 1, amt=800)], [pay(1, amt=1000), ref(31, 1, amt=800)])
+    r = audit.report(db)
+    assert (r["refunds"], r["rejected"]) == (1, {"refund_exceeds_payment": 1})

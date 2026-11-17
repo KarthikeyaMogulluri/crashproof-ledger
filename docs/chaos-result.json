@@ -1,5 +1,5 @@
 {
-  "clean_run_seconds": 1.26,
+  "clean_run_seconds": 2.86,
   "trials": [
     {
       "trial": 0,
@@ -8,25 +8,433 @@
     },
     {
       "trial": 1,
-      "kills": 3,
+      "kills": 4,
       "identical": true
     },
     {
       "trial": 2,
       "kills": 1,
       "identical": true
+    },
+    {
+      "trial": 3,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 4,
+      "kills": 4,
+      "identical": true
+    },
+    {
+      "trial": 5,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 6,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 7,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 8,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 9,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 10,
+      "kills": 4,
+      "identical": true
+    },
+    {
+      "trial": 11,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 12,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 13,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 14,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 15,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 16,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 17,
+      "kills": 6,
+      "identical": true
+    },
+    {
+      "trial": 18,
+      "kills": 5,
+      "identical": true
+    },
+    {
+      "trial": 19,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 20,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 21,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 22,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 23,
+      "kills": 4,
+      "identical": true
+    },
+    {
+      "trial": 24,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 25,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 26,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 27,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 28,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 29,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 30,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 31,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 32,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 33,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 34,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 35,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 36,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 37,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 38,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 39,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 40,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 41,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 42,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 43,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 44,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 45,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 46,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 47,
+      "kills": 5,
+      "identical": true
+    },
+    {
+      "trial": 48,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 49,
+      "kills": 4,
+      "identical": true
+    },
+    {
+      "trial": 50,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 51,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 52,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 53,
+      "kills": 3,
+      "identical": true
+    },
+    {
+      "trial": 54,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 55,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 56,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 57,
+      "kills": 2,
+      "identical": true
+    },
+    {
+      "trial": 58,
+      "kills": 1,
+      "identical": true
+    },
+    {
+      "trial": 59,
+      "kills": 2,
+      "identical": true
     }
   ],
-  "kills": 7,
-  "intermediate_states_checked": 5,
+  "kills": 132,
+  "intermediate_states_checked": 128,
   "intermediate_states_inconsistent": 0,
-  "final_states_identical": 3,
+  "final_states_identical": 60,
   "files_done_at_kill": [
-    5,
+    0,
     9,
+    15,
+    0,
+    2,
+    11,
+    15,
+    8,
+    11,
+    8,
+    8,
+    16,
+    16,
+    6,
+    11,
+    2,
+    5,
+    15,
+    14,
+    5,
+    13,
+    16,
+    15,
+    10,
+    10,
+    5,
+    11,
+    16,
+    6,
+    6,
+    9,
+    8,
+    14,
+    2,
+    8,
+    15,
+    7,
+    7,
+    9,
+    9,
+    9,
+    17,
     0,
     6,
-    9
+    10,
+    15,
+    16,
+    7,
+    12,
+    17,
+    13,
+    7,
+    14,
+    15,
+    4,
+    8,
+    3,
+    5,
+    8,
+    8,
+    9,
+    15,
+    8,
+    3,
+    10,
+    15,
+    11,
+    14,
+    4,
+    0,
+    12,
+    9,
+    16,
+    16,
+    6,
+    6,
+    10,
+    0,
+    12,
+    16,
+    10,
+    0,
+    13,
+    16,
+    13,
+    11,
+    1,
+    6,
+    15,
+    15,
+    12,
+    13,
+    15,
+    16,
+    8,
+    8,
+    13,
+    13,
+    15,
+    11,
+    1,
+    1,
+    1,
+    14,
+    14,
+    5,
+    8,
+    12,
+    15,
+    0,
+    16,
+    13,
+    13,
+    7,
+    11,
+    11,
+    11,
+    16,
+    15,
+    15,
+    12,
+    11,
+    13,
+    13,
+    13,
+    14,
+    15,
+    16
   ],
-  "distinct_progress_points_killed_at": 4
+  "distinct_progress_points_killed_at": 18
 }

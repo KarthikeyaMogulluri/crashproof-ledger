@@ -155,6 +155,7 @@ class Truth:
             "refund_merchant_mismatch": 0, "refund_exceeds_payment": 0,
         }
         self.per_file: dict[str, int] = {}
+        self._ref_parts: list[tuple] = []
 
     def add_unique(self, ids: np.ndarray) -> None:
         """Classify each event that exists (once, however often it is delivered)."""
@@ -169,24 +170,25 @@ class Truth:
         p = np.where(exists, parent, 0)
         parent_ok = exists & (w.bad_type(p) == 0) & ~w.is_refund(p)
         mismatch = parent_ok & (ev["merchant"][ref] != w.pay_merchant(p))
-        exceeds = parent_ok & ~mismatch & (ev["amount"][ref] > w.pay_amount(p))
-        accepted = parent_ok & ~mismatch & ~exceeds
+        cand = parent_ok & ~mismatch  # decided later, once every refund on a payment is known
 
         c = self.counts
         c["payments_accepted"] += int(pay.sum())
-        c["refunds_accepted"] += int(accepted.sum())
         c["refunds_pending"] += int((~parent_ok).sum())
         c["refund_merchant_mismatch"] += int(mismatch.sum())
-        c["refund_exceeds_payment"] += int(exceeds.sum())
 
         day = (ev["ts_ms"] - m.BASE_MS) // m.DAY_MS
         key = day * w.n_merchants + ev["merchant"]
         size = len(self.pay_cnt)
         self.pay_cnt += np.bincount(key[pay], minlength=size)
         np.add.at(self.pay_amt, key[pay], ev["amount"][pay])  # exact int64 sums, no floats
-        rk = key[ref][accepted]
-        self.ref_cnt += np.bincount(rk, minlength=size)
-        np.add.at(self.ref_amt, rk, ev["amount"][ref][accepted])
+
+        g_r = ids[ref][cand]
+        par = parent[cand]
+        # the batch a refund is decided in: its own file, or the payment's file if that comes later
+        batch = np.maximum(w.file_of(g_r), w.file_of(par)).astype(np.int32)
+        self._ref_parts.append((par, batch, ev["ts_ms"][ref][cand], g_r, ev["amount"][ref][cand],
+                                key[ref][cand].astype(np.int64)))
 
     def add_delivery(self, name: str, ids: np.ndarray, conflict: np.ndarray,
                      corrupt: int, lines: int) -> None:
@@ -201,8 +203,35 @@ class Truth:
         self.per_file[name] = lines
         self._good_deliveries = getattr(self, "_good_deliveries", 0) + int(((bad == 0) & ~conflict).sum())
 
+    def _decide_refunds(self) -> None:
+        """Walk every payment's refunds in arrival order and book them while they fit."""
+        w = self.w
+        if not self._ref_parts:
+            return
+        par, batch, ts, g, amt, key = (np.concatenate(x) for x in zip(*self._ref_parts))
+        self._ref_parts = []
+        order = np.lexsort((g, ts, batch, par))
+        par, amt, key = par[order], amt[order], key[order]
+        cap = w.pay_amount(par)
+        booked = np.zeros(len(par), dtype=bool)
+        new_payment = np.ones(len(par), dtype=bool)
+        new_payment[1:] = par[1:] != par[:-1]
+        used = 0
+        for j in range(len(par)):  # plain loop on purpose: the slow, obvious version of the rule
+            if new_payment[j]:
+                used = 0
+            if used + int(amt[j]) <= int(cap[j]):
+                booked[j] = True
+                used += int(amt[j])
+        size = len(self.ref_cnt)
+        self.ref_cnt += np.bincount(key[booked], minlength=size)
+        np.add.at(self.ref_amt, key[booked], amt[booked])
+        self.counts["refunds_accepted"] += int(booked.sum())
+        self.counts["refund_exceeds_payment"] += int((~booked).sum())
+
     def finish(self, out: Path) -> None:
         w = self.w
+        self._decide_refunds()
         all_good = 0
         step = 5_000_000
         for lo in range(0, w.n_events, step):
