@@ -43,6 +43,28 @@
       "slowest_file_s": 4.681,
       "first_file_s": 2.007,
       "last_file_s": 3.167
+    },
+    {
+      "events": 100000000,
+      "files": 201,
+      "lines": 101622303,
+      "landing_mb": 2460.0,
+      "ledger_mb": 1315.3,
+      "generate_s": 747.6,
+      "ingest_s": 672.3,
+      "lines_per_s": 151146,
+      "peak_rss_mb": 1511,
+      "memory_limit": "1GB",
+      "threads": 4,
+      "verify_and_reconcile_s": 27.5,
+      "checks_failed": 0,
+      "bank_rows_compared": 60000,
+      "bank_rows_different": 0,
+      "net_paise_equal": true,
+      "net_paise": 219922096599895,
+      "slowest_file_s": 7.219,
+      "first_file_s": 2.144,
+      "last_file_s": 4.313
     }
   ],
   "machine": {

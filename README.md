@@ -12,7 +12,7 @@ Built on a laptop (8 GB RAM, DuckDB capped at 1 GB) with synthetic data.
 | Matches an independent bank file | The generator computes expected settlement from id ranges, never from landing files or the pipeline. 10M events: 55,070 day × merchant rows, 0 different, net equal to the paisa |
 | Every line accounted for | Each line lands in exactly one place; if a file's counts don't add up, its transaction is rolled back |
 | Consistent from its own data | `verify` runs 12 checks, including rebuilding settlement from events and refund totals per payment |
-| Scale | SCALE_TABLE |
+| Scale | Ingested 1M, 10M and 100M events (up to 101.6M lines), with every check passing and 0 differences against the bank file at each size. At 100M events: 201 files, 672 s of ingest (about 151,000 lines a second), peak memory about 1.5 GB with DuckDB capped at 1 GB, net equal to the paisa. The slowest single file took 7.2 s against 2.1 s for the first. All figures are in `docs/scale-results.json` |
 
 ## The mess it handles
 
