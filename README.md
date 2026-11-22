@@ -8,7 +8,7 @@ Built on a laptop (8 GB RAM, DuckDB capped at 1 GB) with synthetic data.
 
 | Claim | Evidence |
 |---|---|
-| Exactly-once under hard kills | `scripts/chaos.py`: 60 trials, 129 hard kills at random moments, at all 18 progress points. All 123 half-finished ledgers passed every check, and all 60 final ledgers were identical to a run never killed (`docs/chaos-result.json`) |
+| Exactly-once under hard kills | `scripts/chaos.py`, run on the final code: 60 trials, 152 hard kills at random moments, at all 18 progress points. All 146 half-finished ledgers that existed when killed passed every check, and all 60 final ledgers were identical to a run never killed (`docs/chaos-result.json`) |
 | Matches an independent bank file | The generator computes expected settlement from id ranges, never from landing files or the pipeline. 10M events: 55,070 day × merchant rows, 0 different, net equal to the paisa |
 | Every line accounted for | Each line lands in exactly one place; if a file's counts don't add up, its transaction is rolled back |
 | Consistent from its own data | `verify` runs 12 checks, including rebuilding settlement from events and refund totals per payment |
@@ -37,20 +37,22 @@ Kill it yourself: start `run`, press Ctrl+C or end the process at any point, run
 ## Tests and proofs
 
 ```bash
-.venv/Scripts/python -m pytest -q                         # 28 tests, about a minute
+.venv/Scripts/python -m pytest -q                         # 60 tests, about two minutes
 .venv/Scripts/python scripts/chaos.py --trials 60         # random hard kills, a few minutes
 .venv/Scripts/python scripts/scale.py --sizes 1000000 10000000
 ```
 
-Tests include trap files for every rule, 60 random property cases, kills at 5 named points, an error inside the transaction, a changed file and a half-written file.
+Tests include trap files for every rule, 60 random property cases, kills at 5 named points, an error inside the transaction, tampering that drops or doubles a row, a changed file, a half-written file, and 32 regression tests from an outside review (29 of them failed on the code before the fixes; the other 3 are boundary checks).
 
 ## Bugs found while building
 
-All three were caught by the checks or by attacking the rules, and each has a test now. Details in `docs/DESIGN.md`.
+These three were caught by my own checks or by attacking the rules, and each has a test now.
 
 1. **Refunds could add up to more than their payment.** On 200,000 events: 646 refunds too many, ₹1,10,09,623.93 over-refunded on 622 payments. The independent truth had the same rule, so reconciliation agreed. Lesson: agreement is not correctness.
 2. **One poisoned line could stop the pipeline forever.** `"amount": true` crashed the file even behind a pattern check.
 3. **A kill before the tables existed** broke the audit and showed the schema was created piece by piece.
+
+An outside review then found ten more, all fixed with tests: SQL run through a landing file's name (a file name could empty the ledger), one unreadable file blocking every later file, Parquet input skipping the money rules, times rounding across midnight, refund order not matching the written rule, a commit check that could not fail, settlement totals that could overflow, and smaller ones. See `docs/DESIGN.md`.
 
 ## Layout
 
