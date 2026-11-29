@@ -52,7 +52,7 @@ These three were caught by my own checks or by attacking the rules, and each has
 2. **One poisoned line could stop the pipeline forever.** `"amount": true` crashed the file even behind a pattern check.
 3. **A kill before the tables existed** broke the audit and showed the schema was created piece by piece.
 
-An outside review then found ten more, all fixed with tests: SQL run through a landing file's name (a file name could empty the ledger), one unreadable file blocking every later file, Parquet input skipping the money rules, times rounding across midnight, refund order not matching the written rule, a commit check that could not fail, settlement totals that could overflow, and smaller ones. See `docs/DESIGN.md`.
+An outside review (a separate AI reviewer with no access to the build reasoning) then found ten more, all fixed with tests: SQL run through a landing file's name (a file name could empty the ledger), one unreadable file blocking every later file, Parquet input skipping the money rules, times rounding across midnight, refund order not matching the written rule, a commit check that could not fail, settlement totals that could overflow, and smaller ones. See `docs/DESIGN.md`.
 
 ## Layout
 
