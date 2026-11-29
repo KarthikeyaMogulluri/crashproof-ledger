@@ -67,7 +67,7 @@ Found by my own checks:
 2. **Kill before the tables existed.** The audit crashed on an empty database file, and the tables were created one by one, so a kill could leave some of them. Fix: create all tables in one transaction; the audit understands an empty ledger.
 3. **Refunds could add up to more than the payment.** Each refund was checked alone. On 200,000 test events this booked 646 refunds too many: ₹1,10,09,623.93 over-refunded on 622 payments. The truth file had the same rule, so reconciliation agreed. Fix: a cumulative rule, written twice; a `verify` check finds all 622 in the old ledger.
 
-Found by an outside review (a separate reviewer with no access to my reasoning, probing a fresh copy):
+Found by an outside review (a separate AI reviewer with no access to my reasoning, probing a fresh copy):
 
 4. **A file name was run as SQL.** A file named `b'); DELETE FROM events; ...` emptied the ledger, and `o'brien.ndjson` stopped the run.
 5. **One bad file still blocked every file after it**: a line over 1 MB, a control byte, one non-UTF-8 byte, a fake `.gz`, or a settlement total over 2^63.
